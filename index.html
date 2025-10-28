@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mobile Piano</title>
+    <!-- Load Tone.js for high-quality audio synthesis -->
+    <script src="https://cdn.jsdelivr.net/npm/tone@14.7.58/build/Tone.min.js"></script>
+    <style>
+        /*
+         * Custom CSS for an awesome, mobile-friendly design
+         */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+
+        :root {
+            --key-width: 60px;
+            --key-height: 250px;
+            --black-key-width: calc(var(--key-width) * 0.6);
+            --black-key-height: calc(var(--key-height) * 0.6);
+
+            --color-primary: #1a1a1a;
+            --color-secondary: #000000;
+            --color-white: #f0f0f0;
+            --color-black: #2c2c2c;
+            --color-active: #ff6b6b; /* Bright red for interaction feedback */
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: var(--color-primary);
+            font-family: 'Inter', sans-serif;
+            user-select: none; /* Prevents text selection on rapid tapping/clicking */
+            touch-action: manipulation; /* Improves responsiveness on touch devices */
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .piano-container {
+            position: relative;
+            display: inline-flex;
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            background-color: var(--color-secondary);
+            border: 8px solid var(--color-secondary);
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 8px rgba(255, 255, 255, 0.05);
+            overflow: hidden; /* Contains the keys */
+            max-width: 100%; /* Ensure it fits mobile screens */
+            width: fit-content;
+        }
+
+        /* --- KEY STYLING --- */
+
+        .key {
+            position: relative;
+            cursor: pointer;
+            transition: background-color 0.1s ease, box-shadow 0.1s ease;
+            box-sizing: border-box;
+            border-radius: 0 0 6px 6px;
+            z-index: 1; /* Default layer for white keys */
+        }
+
+        /* White Keys */
+        .white-key {
+            width: var(--key-width);
+            height: var(--key-height);
+            background-color: var(--color-white);
+            border-right: 1px solid #ccc;
+            border-bottom: 4px solid #b3b3b3;
+            margin-right: -1px; /* Overlap borders slightly */
+            box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.1);
+        }
+
+        .white-key.active {
+            background-color: var(--color-active);
+            border-bottom: 1px solid var(--color-active);
+            box-shadow: 0 0 15px rgba(255, 107, 107, 0.8);
+            transform: translateY(3px);
+        }
+
+        /* Black Keys */
+        .black-key {
+            width: var(--black-key-width);
+            height: var(--black-key-height);
+            background-color: var(--color-black);
+            margin-left: calc(var(--black-key-width) / -2);
+            margin-right: calc(var(--black-key-width) / -2);
+            z-index: 2; /* Black keys must be on top */
+            border-bottom: 4px solid #000;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.5), inset 0 -4px 10px rgba(255, 255, 255, 0.1);
+            position: absolute; /* Allows them to float over white keys */
+            top: 0;
+        }
+
+        .black-key.active {
+            background-color: var(--color-active);
+            border-bottom: 1px solid var(--color-active);
+            box-shadow: 0 0 15px rgba(255, 107, 107, 0.8);
+            transform: translateY(3px);
+        }
+
+        /* Adjusting black key positions over white keys */
+        .white-key:nth-child(2) ~ .black-key:nth-child(3), /* C# */
+        .white-key:nth-child(3) ~ .black-key:nth-child(4), /* D# */
+        .white-key:nth-child(5) ~ .black-key:nth-child(6), /* F# */
+        .white-key:nth-child(6) ~ .black-key:nth-child(7), /* G# */
+        .white-key:nth-child(7) ~ .black-key:nth-child(8) { /* A# */
+            /* Standard piano grouping layout - these are the keys to skip a sharp */
+        }
+
+        /* Note label for aesthetics */
+        .note-label {
+            position: absolute;
+            bottom: 15px;
+            width: 100%;
+            text-align: center;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: rgba(0, 0, 0, 0.5); /* Light gray text for white keys */
+            pointer-events: none; /* Do not interfere with clicks */
+        }
+        .black-key .note-label {
+            color: rgba(255, 255, 255, 0.7); /* White text for black keys */
+        }
+
+
+        /* --- MOBILE RESPONSIVENESS --- */
+        @media (max-width: 768px) {
+            :root {
+                --key-width: 45px;
+                --key-height: 200px;
+                --black-key-width: calc(var(--key-width) * 0.6);
+                --black-key-height: calc(var(--key-height) * 0.6);
+            }
+
+            body {
+                padding: 10px;
+                overflow-x: auto; /* Allow scrolling if piano is wider than screen */
+                align-items: flex-start;
+                min-height: auto;
+            }
+
+            .piano-container {
+                /* Remove fixed width, rely on key widths */
+                box-shadow: 0 5px 20px rgba(0, 0, 0, 0.5);
+                margin: 20px auto;
+                width: auto;
+            }
+        }
+
+        /* --- INITIAL OVERLAY & MESSAGING --- */
+        #splash {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.95);
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            text-align: center;
+            transition: opacity 0.5s;
+            backdrop-filter: blur(5px);
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        #start-button {
+            padding: 15px 30px;
+            font-size: 1.2rem;
+            background-color: var(--color-active);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+            box-shadow: 0 4px 15px rgba(255, 107, 107, 0.6);
+            margin-top: 20px;
+        }
+        #start-button:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px 10px rgba(255, 107, 107, 0.6);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Splash Screen to initialize AudioContext on user interaction -->
+    <div id="splash">
+        <h1 class="text-3xl font-bold mb-4">🎹 Mobile Piano Synthesizer</h1>
+        <p>Tap "Start" to enable the sound and begin playing.</p>
+        <p class="text-sm mt-2">(Use a finger on mobile or mouse/keyboard on desktop)</p>
+        <button id="start-button">Start Playing</button>
+    </div>
+
+    <div class="piano-container" id="piano">
+        <!-- White keys are laid out first (base layer) -->
+        <div class="key white-key" data-note="C4">
+            <span class="note-label">C4</span>
+        </div>
+        <div class="key white-key" data-note="D4">
+            <span class="note-label">D4</span>
+        </div>
+        <div class="key white-key" data-note="E4">
+            <span class="note-label">E4</span>
+        </div>
+        <div class="key white-key" data-note="F4">
+            <span class="note-label">F4</span>
+        </div>
+        <div class="key white-key" data-note="G4">
+            <span class="note-label">G4</span>
+        </div>
+        <div class="key white-key" data-note="A4">
+            <span class="note-label">A4</span>
+        </div>
+        <div class="key white-key" data-note="B4">
+            <span class="note-label">B4</span>
+        </div>
+        <div class="key white-key" data-note="C5">
+            <span class="note-label">C5</span>
+        </div>
+        <div class="key white-key" data-note="D5">
+            <span class="note-label">D5</span>
+        </div>
+        <div class="key white-key" data-note="E5">
+            <span class="note-label">E5</span>
+        </div>
+        <div class="key white-key" data-note="F5">
+            <span class="note-label">F5</span>
+        </div>
+
+        <!-- Black keys are positioned absolutely on top -->
+        <div class="key black-key" style="left: calc(var(--key-width) - (var(--black-key-width)/2));" data-note="C#4">
+            <span class="note-label">C#4</span>
+        </div>
+        <div class="key black-key" style="left: calc((var(--key-width) * 2) - (var(--black-key-width)/2));" data-note="D#4">
+            <span class="note-label">D#4</span>
+        </div>
+        <!-- E4/F4 gap -->
+        <div class="key black-key" style="left: calc((var(--key-width) * 4) - (var(--black-key-width)/2));" data-note="F#4">
+            <span class="note-label">F#4</span>
+        </div>
+        <div class="key black-key" style="left: calc((var(--key-width) * 5) - (var(--black-key-width)/2));" data-note="G#4">
+            <span class="note-label">G#4</span>
+        </div>
+        <div class="key black-key" style="left: calc((var(--key-width) * 6) - (var(--black-key-width)/2));" data-note="A#4">
+            <span class="note-label">A#4</span>
+        </div>
+        <!-- B4/C5 gap -->
+        <div class="key black-key" style="left: calc((var(--key-width) * 8) - (var(--black-key-width)/2));" data-note="C#5">
+            <span class="note-label">C#5</span>
+        </div>
+        <div class="key black-key" style="left: calc((var(--key-width) * 9) - (var(--black-key-width)/2));" data-note="D#5">
+            <span class="note-label">D#5</span>
+        </div>
+        <!-- E5/F5 gap -->
+        <div class="key black-key" style="left: calc((var(--key-width) * 11) - (var(--black-key-width)/2));" data-note="F#5">
+            <span class="note-label">F#5</span>
+        </div>
+    </div>
+
+    <script>
+        // --- JAVASCRIPT LOGIC ---
+
+        const piano = document.getElementById('piano');
+        const keys = piano.querySelectorAll('.key');
+        const splash = document.getElementById('splash');
+        const startButton = document.getElementById('start-button');
+
+        let synth = null;
+        let activeTouches = {}; // To manage multiple simultaneous touches
+
+        // 1. Initialize Tone.js Synth
+        function initializeSynth() {
+            // Use Tone.js PolySynth with a simple, clean piano-like sound (membrane/am/fm combo)
+            synth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "triangle" },
+                envelope: {
+                    attack: 0.005,
+                    decay: 0.2,
+                    sustain: 0.95, // INCREASED sustain level (stays louder while key is pressed)
+                    release: 4    // INCREASED release time (fades out over 4 seconds after key release)
+                },
+                volume: -10 // Keep volume slightly lower
+            }).toDestination();
+        }
+
+        // 2. Play Note Function
+        function playNote(note, keyElement) {
+            if (!synth) {
+                console.error("Synth not initialized.");
+                return;
+            }
+            if (keyElement) {
+                keyElement.classList.add('active');
+            }
+            // Trigger attack immediately
+            synth.triggerAttack(note);
+        }
+
+        // 3. Stop Note Function
+        function stopNote(note, keyElement) {
+            if (!synth) return;
+            if (keyElement) {
+                // Set a small delay for the visual release effect
+                keyElement.classList.remove('active');
+            }
+            // Trigger release after a very short sustain
+            synth.triggerRelease(note, Tone.now());
+        }
+
+        // 4. Unified Event Handler (Start)
+        function handleStart(e) {
+            e.preventDefault(); // Prevent default touch/mouse actions (like scrolling or selection)
+            const keyElement = e.currentTarget;
+            const note = keyElement.dataset.note;
+
+            // Handle touch ID tracking for multi-touch
+            if (e.touches) {
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const touch = e.changedTouches[i];
+                    activeTouches[touch.identifier] = {
+                        key: keyElement,
+                        note: note
+                    };
+                    playNote(note, keyElement);
+                }
+            } else {
+                // Handle mouse/keyboard
+                playNote(note, keyElement);
+            }
+        }
+
+        // 5. Unified Event Handler (End)
+        function handleEnd(e) {
+            e.preventDefault();
+            const keyElement = e.currentTarget;
+            const note = keyElement.dataset.note;
+
+            if (e.touches) {
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const touch = e.changedTouches[i];
+                    if (activeTouches[touch.identifier]) {
+                        stopNote(activeTouches[touch.identifier].note, activeTouches[touch.identifier].key);
+                        delete activeTouches[touch.identifier];
+                    }
+                }
+            } else {
+                stopNote(note, keyElement);
+            }
+        }
+
+        // 6. Setup Event Listeners
+        function setupPianoEvents() {
+            keys.forEach(key => {
+                const note = key.dataset.note;
+
+                // Mouse events (for desktop/fallback)
+                key.addEventListener('mousedown', handleStart);
+                key.addEventListener('mouseup', handleEnd);
+                key.addEventListener('mouseleave', (e) => {
+                    // Stop note if mouse button is still held down and user drags out
+                    if (e.buttons === 1) { // Check if left mouse button is pressed
+                        stopNote(note, key);
+                    }
+                });
+
+                // Touch events (CRITICAL for mobile)
+                key.addEventListener('touchstart', handleStart, { passive: false });
+                key.addEventListener('touchend', handleEnd, { passive: false });
+                key.addEventListener('touchcancel', handleEnd, { passive: false });
+            });
+        }
+
+        // 7. Initialize Audio Context on User Interaction
+        startButton.addEventListener('click', async () => {
+            try {
+                // Tone.js requires a user gesture to start the AudioContext
+                await Tone.start();
+                initializeSynth();
+                console.log('AudioContext started successfully.');
+                
+                // Hide the splash screen
+                splash.style.opacity = '0';
+                setTimeout(() => {
+                    splash.style.display = 'none';
+                    setupPianoEvents(); // Only set up events after synth is ready
+                }, 500);
+
+            } catch (error) {
+                console.error('Failed to start AudioContext:', error);
+                const errorMessage = document.createElement('p');
+                errorMessage.style.color = 'red';
+                errorMessage.textContent = 'Error starting audio. Please try reloading.';
+                splash.appendChild(errorMessage);
+            }
+        });
+
+        // 8. Keyboard input (Optional but good for desktop testing)
+        const keyboardMap = {
+            'a': 'C4', 'w': 'C#4', 's': 'D4', 'e': 'D#4', 'd': 'E4', 'f': 'F4', 't': 'F#4', 'g': 'G4', 'y': 'G#4', 'h': 'A4', 'u': 'A#4', 'j': 'B4', 'k': 'C5',
+            'o': 'C#5', 'l': 'D5', 'p': 'D#5', ';': 'E5', "'": 'F5', '[': 'F#5'
+        };
+        const activeKeys = {};
+
+        document.addEventListener('keydown', (e) => {
+            const note = keyboardMap[e.key.toLowerCase()];
+            if (note && !activeKeys[note] && synth) {
+                activeKeys[note] = true;
+                const keyElement = document.querySelector(`.key[data-note="${note}"]`);
+                playNote(note, keyElement);
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            const note = keyboardMap[e.key.toLowerCase()];
+            if (note && activeKeys[note] && synth) {
+                activeKeys[note] = false;
+                const keyElement = document.querySelector(`.key[data-note="${note}"]`);
+                stopNote(note, keyElement);
+            }
+        });
+
+    </script>
+</body>
+</html>
